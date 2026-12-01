@@ -177,6 +177,7 @@ namespace LaserTank.Solver
             public int H;
             public int Obs, Ferry, Stop, Fire, Dead, Holes, Shield;
             public bool Frozen;                 // Solver._lastDead
+            public bool Found;                  // Heuristic.RouteFound
         }
 
         private MemoCell[] _memo;
@@ -204,7 +205,9 @@ namespace LaserTank.Solver
         {
             Buffer.BlockCopy(_e.Game.PF, 0, _memoBuf, 0, 256);
             int n = 256;
-            if (_opt.PushStop > 0)
+            // --push-hall reads PF2 too: a tunnel mouth or an ice cell under a
+            // parked block is in PF2 only, and it changes the answer.
+            if (_opt.PushStop > 0 || _opt.PushHall)
             {
                 Buffer.BlockCopy(_e.Game.PF2, 0, _memoBuf, 256, 256);
                 n = 512;
@@ -246,6 +249,7 @@ namespace LaserTank.Solver
                 _h.RouteHoles = c.Holes;
                 _h.RouteShield = c.Shield;
                 _lastDead = c.Frozen;
+                _h.RouteFound = c.Found;
                 return c.H;
             }
             _memoMiss++;
@@ -256,7 +260,7 @@ namespace LaserTank.Solver
                 Obs = _h.RouteObstacles, Ferry = _h.RouteFerry,
                 Stop = _h.RouteStop, Fire = _h.RouteFire,
                 Dead = _h.RouteDead, Holes = _h.RouteHoles,
-                Shield = _h.RouteShield, Frozen = _lastDead,
+                Shield = _h.RouteShield, Frozen = _lastDead, Found = _h.RouteFound,
             };
             return h;
         }
@@ -453,7 +457,8 @@ namespace LaserTank.Solver
         public int GoalDiffering() => _goal == null ? -1 : _goal.Differing(_e);
 
         /// Whether the board PushH last scored has a hole on its route that
-        /// no live block can fill.  Set by PushH and read by the Node it is
+        /// no live block can fill (--push-dead), or must-cross water the blocks
+        /// cannot be matched to (--push-hall).  Set by PushH and read by the Node it is
         /// scoring, which is the only caller and reads it immediately: an
         /// object initializer assigns in source order, so `H = PushH()` runs
         /// before `Tier = _lastDead ? ...`.  See TierLost.
@@ -509,6 +514,10 @@ namespace LaserTank.Solver
             // see TierLost.  Valid until the next call, like everything else the
             // heuristic publishes.
             _lastDead = dead > 0;
+            // --push-hall: the same tier, from a test that can see a level lost
+            // while blocks are still plentiful.  Reads PF, PF2 and the tank cell,
+            // and MemoProbe hashes PF2 when the flag is on for that reason.
+            if (_opt.PushHall && !_lastDead) _lastDead = _h.HallDeficit(_e) > 0;
             if (_opt.PushEval == RankKey.None) return 0;
             // Everything here is in Eval.Scale fixed point: Rank() publishes the
             // learned score without the divide that used to round it away, and
@@ -1280,7 +1289,8 @@ namespace LaserTank.Solver
         // board is preferred to a lost one at any score at all, and it is still
         // only an ordering: when everything on offer is lost they are all still
         // there, which is what keeps a conservative test from being able to
-        // refuse a level.  Off unless --push-dead is.
+        // refuse a level.  Off unless --push-dead or --push-hall is; the second
+        // is Heuristic.HallDeficit, a sound test rather than a count.
 
         /// Item 17's test, asked of one successor.
         ///

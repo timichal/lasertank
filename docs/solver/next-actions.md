@@ -46,11 +46,36 @@ and overwritten in full; the ledger is what to read from, not the document.
 unsolved levels: a rung ending on `push-dead-end` everywhere is asking for width, one ending on `budget`
 everywhere is asking for a better ranking, and item 7 has already priced the third answer. Bumping
 `Auto.Iteration` is the act of saying *this is a new approach* — every level still unsolved is attempted
-again, every level already solved stays solved. **Until there is a ledger to read, the only open item is
-the parked one below.**
+again, every level already solved stays solved. **Iteration 1 has a ledger now, and session 61 read one
+level of it by hand: items 26 and 27 below come from that, and 24 stays parked.**
 
 ---
-## 24 (parked, and the only open item) — parent pointers instead of copied keystreams
+## 26 — iteration 2 carries session 61's three fixes, and decides `--push-hall` on the corpus
+
+**Session 61 changed three terms every ferry rung reads** (`RouteFound`, the Hungarian `MatchFerry`, the
+`BuildRays` transparency) and added one tier that ships off (`--push-hall`). The benches say no level is
+lost and +1 / +1 gained, and the repo's own rule says a bench picks parameters and does not decide a
+ship — so the decision is iteration 2's ledger. **The recipe:** bump `Auto.Iteration` to 2 (every
+unsolved level is attempted again), and turn `PushHall` on in the `push-ferry`, `push-ferry-work` and
+`push-fire` rungs (the three that already carry `PushDead = 20`, i.e. the three that already use
+`TierLost`). **The falsifier, minutes rather than weeks:** the driver over `Beginner-I` 60-64 must bank
+60, 61 and 64 through the gate; then a stride sample against iteration 1's rows for the same levels. The
+measurement that would refuse the tier is a level iteration 1 solved and iteration 2 does not on a
+board-for-board basis — a sound tier can only reorder, so a loss means a cost (9.4 µs/node against 4.8
+on level 60) that ate the budget, and the articulation-point version of the must-cross test is the fix.
+
+## 27 — a tunnel-aware ferry, for the levels whose water is filled by a block sent through a tunnel
+
+`Beginner-I` 62 and 63 stop on a live plateau. The flag is behind a tunnel whose mouth is behind water,
+and the only block that can fill that water arrives *through another tunnel* (62: pushed into tunnel 6 at
+(0,13), out at (0,1), shot up through the crystal at (0,2) from (0,3)). `MazeFill` walks enterable cells
+with no tunnel edges, so the hole prices `Unfillable` — a constant the beam cannot descend. **The build:**
+join same-id mouths at distance 0 in `MazeFill`/`MazeToBlock`, the way `WorkDistance` already joins them
+for the tank and `HallDeficit` for blocks. **The falsifier:** the human-style line (solve 62 by hand
+first, as session 61 did 60) through `--push-line` must stop showing the constant; then the two levels.
+
+---
+## 24 (parked) — parent pointers instead of copied keystreams
 
 **Kept numbered because it has a trigger, and parked because the trigger has fired exactly once.**
 `Snapshot` copies the whole consumed key prefix (`Engine.Search.cs:194`,

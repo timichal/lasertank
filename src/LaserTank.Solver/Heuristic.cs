@@ -47,7 +47,16 @@ namespace LaserTank.Solver
         // on one thread, so there is no sharing to get wrong.
         public int RouteObstacles;      // cells on the WorkDistance route priced
                                         // above an empty step; -1 if no route
-        public int Component;           // cells in the flag's passable component
+        /// Whether the last WorkDistance settled a route (or the tank stands on
+        /// the flag).  Published because the return value cannot say it: a
+        /// route is priced in obstacles at up to 12 apiece, so a real one
+        /// can cost more than Unreachable, and `Beginner-I` 60-64 -- 67 blocks
+        /// for 67 water cells -- start at 1,034.  Reading `work >= Unreachable`
+        /// as "no route" zeroed the learned key's `work` feature on those
+        /// boards, then switched it back on at full weight the moment a push
+        /// took the route under 1,000: +138 for the right push.
+        public bool RouteFound;
+        public int Component;          // cells in the flag's passable component
         public bool FlagReachable;      // ...and whether the tank is one of them
 
         /// Layer 5's ferry term: summed over the water cells on the settled
@@ -390,8 +399,9 @@ namespace LaserTank.Solver
             RouteFire = 0;
             RouteDead = 0;
             RouteHoles = 0;
+            RouteFound = false;
             if (fx < 0) return Unreachable;             // buried; see FlagDistance
-            if (tx == fx && ty == fy) return 0;
+            if (tx == fx && ty == fy) { RouteFound = true; return 0; }
             RouteObstacles = -1;                        // no route, until one settles
             RouteFerry = -1;
             RouteStop = WantStop ? StopPrice(e, fx * 16 + fy) : 0;
@@ -447,6 +457,7 @@ namespace LaserTank.Solver
                 if (WantReach ? _reach[c] : c == tx * 16 + ty)
                 {
                     RouteObstacles = CountOnRoute(e, c);
+                    RouteFound = true;
                     if (Time) TRoute += System.Diagnostics.Stopwatch.GetTimestamp() - tR;
                     return d;
                 }
@@ -1165,8 +1176,6 @@ namespace LaserTank.Solver
         private readonly int[] _holes = new int[16];
         private readonly int[] _blocks = new int[64];
         private readonly int[] _cell = new int[16 * 64];
-        private readonly bool[] _taken = new bool[64];
-        private readonly bool[] _done = new bool[16];
         private int _holeLen;
 
         /// Engine.cs:621 CheckArray, which *is* CheckLoc's whole body, and the
@@ -1312,12 +1321,9 @@ namespace LaserTank.Solver
         /// block spent once -- is the classic Sokoban lower bound and it reads
         /// the whole job.
         ///
-        /// Greedy over the smallest remaining pair rather than a real
-        /// minimum-cost matching, and that is deliberate: this orders states
-        /// the engine already produced, the matrix is at most a handful of
-        /// holes by the blocks on the board, and greedy is monotone in the
-        /// thing that matters -- carrying a block one cell nearer the hole it
-        /// is nearest to lowers the sum by one.
+        /// A real minimum-cost assignment (Assign, Hungarian).  It was greedy
+        /// over the smallest remaining pair until session 61, and Assign's doc
+        /// says what that cost on a `~B~B~` chain.
         private int MatchFerry(Engine e)
         {
             if (_holeLen == 0) return 0;
@@ -1362,27 +1368,64 @@ namespace LaserTank.Solver
                 return _holeLen * Unfillable + (cheapest == int.MaxValue ? 0 : cheapest);
             }
 
-            for (int b = 0; b < nb; b++) _taken[b] = false;
-            int sum = 0, left = _holeLen;
-            while (left-- > 0)
+            return Assign(_holeLen, nb);
+        }
+
+        // Hungarian scratch: rows are holes (<= 16), columns blocks (<= 64),
+        // padded with Unfillable columns when there are more holes than blocks.
+        private readonly int[] _hu = new int[17], _hv = new int[81], _hp = new int[81],
+                               _hway = new int[81], _hmin = new int[81];
+        private readonly bool[] _hused = new bool[81];
+
+        /// Minimum-cost assignment of the _holeLen holes to distinct blocks over
+        /// _cell, a hole with no block left costing Unfillable.
+        ///
+        /// This used to be greedy over the smallest remaining pair, on the
+        /// argument that greedy is monotone in a single carry.  It is, and it
+        /// is also wrong by thirty on the shape it meets most: a chain
+        /// `~B~B~`, where every block is one cell from two holes.  Greedy takes
+        /// the ties in scan order, can hand the middle block to the wrong
+        /// neighbour, and the hole left over is priced at the nearest block
+        /// still untaken -- on `Beginner-I` 60, (9,14) against (10,8), 31 cells,
+        /// with (8,12) free for the hole that took its partner.  That artefact
+        /// appears and vanishes as the sixteen-hole window slides, and it put
+        /// +26 and +19 on two correct pushes of a line whose score otherwise
+        /// falls at every board change.  The optimum is what the term's own
+        /// doc already claimed it was: the classic Sokoban lower bound.
+        private int Assign(int n, int nb)
+        {
+            int m = nb < n ? n : nb;                    // pad: a hole may go unfilled
+            for (int j = 0; j <= m; j++) { _hv[j] = 0; _hp[j] = 0; _hway[j] = 0; }
+            for (int i = 0; i <= n; i++) _hu[i] = 0;
+            for (int i = 1; i <= n; i++)
             {
-                int bestH = -1, bestB = -1, best = int.MaxValue;
-                for (int h = 0; h < _holeLen; h++)
+                _hp[0] = i;
+                int j0 = 0;
+                for (int j = 0; j <= m; j++) { _hmin[j] = int.MaxValue; _hused[j] = false; }
+                do
                 {
-                    if (_done[h]) continue;
-                    for (int b = 0; b < nb; b++)
+                    _hused[j0] = true;
+                    int i0 = _hp[j0], delta = int.MaxValue, j1 = 0;
+                    for (int j = 1; j <= m; j++)
                     {
-                        if (_taken[b]) continue;
-                        if (_cell[h * 64 + b] >= best) continue;
-                        best = _cell[h * 64 + b]; bestH = h; bestB = b;
+                        if (_hused[j]) continue;
+                        int c = j <= nb ? _cell[(i0 - 1) * 64 + (j - 1)] : Unfillable;
+                        int cur = c - _hu[i0] - _hv[j];
+                        if (cur < _hmin[j]) { _hmin[j] = cur; _hway[j] = j0; }
+                        if (_hmin[j] < delta) { delta = _hmin[j]; j1 = j; }
                     }
-                }
-                // More holes than live blocks: everything still unmatched is
-                // unfillable, and priced as such rather than as free.
-                if (bestH < 0) { sum += (left + 1) * Unfillable; break; }
-                _done[bestH] = true; _taken[bestB] = true; sum += best;
+                    for (int j = 0; j <= m; j++)
+                    {
+                        if (_hused[j]) { _hu[_hp[j]] += delta; _hv[j] -= delta; }
+                        else _hmin[j] -= delta;
+                    }
+                    j0 = j1;
+                } while (_hp[j0] != 0);
+                do { int j1 = _hway[j0]; _hp[j0] = _hp[j1]; j0 = j1; } while (j0 != 0);
             }
-            for (int h = 0; h < _holeLen; h++) _done[h] = false;
+            int sum = 0;
+            for (int j = 1; j <= m; j++)
+                if (_hp[j] != 0) sum += j <= nb ? _cell[(_hp[j] - 1) * 64 + (j - 1)] : Unfillable;
             return sum;
         }
 
@@ -1519,6 +1562,15 @@ namespace LaserTank.Solver
                         // halfway to it, which read as a 1,000-point cliff in
                         // the middle of the winning line.
                         if (cell == Obj.Block) continue;
+                        // Water and crystal are not Passable -- the tank cannot
+                        // enter either -- but CheckLLoc lets a laser straight
+                        // across both (cases 3 and 19), so neither one is in
+                        // the way of a shot.  Treating them as walls made every
+                        // push `Beginner-I` 60 is built from -- fired over water
+                        // or through a crystal -- impossible to this sweep, and
+                        // the ferry matching priced the hole behind each one at
+                        // ~30 the moment it slid into the sixteen-hole window.
+                        if (cell == Obj.Water || cell == Obj.Crystal) continue;
                         if (!Passable(cell)) seen = false;
                         else if (CanStand(cell)) seen = true;
                     }
@@ -1725,6 +1777,242 @@ namespace LaserTank.Solver
             }
             if (n > 0) _heap[i] = v;
             return top;
+        }
+
+        // ---- Hall's condition on the water the tank must cross -------------
+        //
+        // What a player reads off `Beginner-I` 60, "Follow The Blocks": 67
+        // blocks, 67 water cells, every one of them on the only corridor to the
+        // flag -- so every block has exactly one water it is for, and a long
+        // shot through the crystals that spends a block on the wrong one has
+        // lost the level, sixty board changes before anything runs out. The
+        // global count --push-dead makes (route water > live blocks) cannot see
+        // that while sixty blocks are still live. The local version can: (6,14)
+        // and (5,15) both have to be filled and (5,14) is the only block left
+        // that can reach either.
+        //
+        // **Sound, not a guess**, and that is what lets it feed TierLost:
+        //   - must-cross is computed over every cell that is not a permanent
+        //     wall (solid, crystal, rotary mirror). Walls never go away -- an
+        //     anti-tank killed *adds* one -- so a water cell every such path
+        //     crosses is crossed by every path the tank will ever have;
+        //   - only a block turns water into dirt (MoveObj: everything else
+        //     sinks), and it is consumed doing it, so must-cross water needs
+        //     a matching into distinct blocks;
+        //   - supply over-approximates: a block may travel over anything that
+        //     is not a wall. Crystal and water are transparent to a laser, and
+        //     ice and conveyors move a block on their own, needing no shooter.
+        //   - **and the shooter for water w stands on the tank's side of w.**
+        //     Until w is filled the tank cannot cross it, so every push that
+        //     supplies w is fired from R(w): the cells the tank reaches over
+        //     non-wall cells without entering w -- exactly the flood that
+        //     decided w is must-cross. That is the clause a looser version of
+        //     this test lacked: on `Beginner-I` 60 it let (5,11) roll to (5,12)
+        //     and be shot east along row 12 from (3,12), and (3,12) is only
+        //     reachable *through* the (9,12) being supplied. With it, the
+        //     beam's leader there reads lost at board change 20, eight depths
+        //     before the score goes flat. A mirror, rotary or anti-tank on the
+        //     board can turn or fire a laser from elsewhere, so a board with
+        //     any of them takes the loose rule: any non-wall cell behind.
+        // Tunnels join every mouth of one id into a single node, for the tank
+        // and for a block alike -- whichever mouth an object comes out of, it
+        // could have been any of them. A mouth is read from PF2 as well as PF:
+        // a block parked on one hides it, and losing that edge would shrink the
+        // tank's region, which is the unsound direction. A board with no flag
+        // is not judged.
+
+        private readonly bool[] _hallMust = new bool[256];
+        private readonly bool[] _hallSeen = new bool[256];
+        private readonly int[] _hallQ = new int[256];
+        private readonly int[] _hallWater = new int[256];
+        private readonly ulong[][] _hallSup = MakeSup();
+        private readonly ulong[][] _hallReach = MakeSup();
+        private readonly int[] _hallMatch = new int[256];
+        private readonly bool[] _hallVis = new bool[256];
+        private readonly int[] _hallTid = new int[256];
+
+        /// Mark and queue `c`, and with it every tunnel mouth sharing its id.
+        private void HallReach(int c, ref int tail)
+        {
+            _hallSeen[c] = true;
+            _hallQ[tail++] = c;
+            int t = _hallTid[c];
+            if (t < 0) return;
+            for (int o = 0; o < 256; o++)
+                if (_hallTid[o] == t && !_hallSeen[o]) { _hallSeen[o] = true; _hallQ[tail++] = o; }
+        }
+
+        private static ulong[][] MakeSup()
+        {
+            ulong[][] s = new ulong[256][];
+            for (int i = 0; i < 256; i++) s[i] = new ulong[4];
+            return s;
+        }
+
+        /// Never enterable by the tank, never by a block, never cleared.
+        private static bool HallWall(byte c) =>
+            !Obj.IsTunnel(c) && (c == Obj.Solid || c == Obj.Crystal
+                                 || (c >= Obj.RotoUL && c <= Obj.RotoDL));
+
+        private static bool HallRedirect(byte c) =>
+            (c >= Obj.AntiTankUp && c <= Obj.MirrorDL) || (c >= Obj.RotoUL && c <= Obj.RotoDL);
+
+        private static bool HallCarries(byte v) =>
+            v == Obj.Ice || v == Obj.ThinIce || (v >= Obj.ConveyorUp && v <= Obj.ConveyorLeft);
+
+        private static bool Has(ulong[] bits, int c) => (bits[c >> 6] & (1UL << (c & 63))) != 0;
+
+        /// Can a block on p be shot one cell in direction k, by a shooter in
+        /// `reach` (or, `loose`, anywhere that is not a wall)?
+        private static bool HallShot(byte[,] pf, byte[,] pf2, int p, int k, ulong[] reach, bool loose)
+        {
+            // Under an object as well: a block parked on ice or a conveyor
+            // shows as a block in PF, and the floor it slides on is in PF2.
+            if (HallCarries(pf[p >> 4, p & 15]) || HallCarries(pf2[p >> 4, p & 15])) return true;
+            Step(k, out int dx, out int dy);
+            for (int bx = (p >> 4) - dx, by = (p & 15) - dy;
+                 bx >= 0 && bx < 16 && by >= 0 && by < 16; bx -= dx, by -= dy)
+            {
+                byte b = pf[bx, by];
+                if (b == Obj.Solid) return false;
+                if (b >= Obj.RotoUL && b <= Obj.RotoDL) return true;   // can turn one in
+                if (HallWall(b)) continue;                              // crystal: through
+                if (loose || Has(reach, bx * 16 + by)) return true;
+            }
+            return false;
+        }
+
+        /// Must-cross water the blocks cannot all be matched to, 0 when every
+        /// one has its own block. 1 when the flag is walled off outright.
+        public int HallDeficit(Engine e)
+        {
+            byte[,] pf = e.Game.PF;
+            int flag = -1, water = 0;
+            bool loose = false;
+            for (int c = 0; c < 256; c++)
+            {
+                byte v = pf[c >> 4, c & 15];
+                byte under = e.Game.PF2[c >> 4, c & 15];
+                _hallTid[c] = Obj.IsTunnel(v) ? Obj.GetTunnelID(v) & 7
+                            : Obj.IsTunnel(under) ? Obj.GetTunnelID(under) & 7 : -1;
+                if (v == Obj.Flag) flag = c;
+                else if (v == Obj.Water) _hallWater[water++] = c;
+                else if (HallRedirect(v)) loose = true;
+            }
+            if (flag < 0 || water == 0) return 0;
+            int tank = e.Game.Tank.X * 16 + e.Game.Tank.Y;
+            if (!HallFlood(pf, tank, flag, -1)) return 1;
+
+            // Must-cross, and R(w) with it: a flood that never reaches the flag
+            // ran to completion, so _hallSeen is the whole region.
+            int must = 0;
+            for (int i = 0; i < water; i++)
+            {
+                int w = _hallWater[i];
+                _hallMust[w] = !HallFlood(pf, tank, flag, w);
+                if (!_hallMust[w]) continue;
+                ulong[] r = _hallReach[must];
+                r[0] = r[1] = r[2] = r[3] = 0;
+                for (int c = 0; c < 256; c++)
+                    if (_hallSeen[c]) r[c >> 6] |= 1UL << (c & 63);
+                _hallWater[must++] = w;                         // compact in place
+            }
+            if (must == 0) return 0;
+
+            // Supply, walked backwards from each water: the cells a block could
+            // be pushed into it from, and from there, travelling over anything
+            // that is not a wall.
+            for (int i = 0; i < must; i++)
+            {
+                int w = _hallWater[i];
+                ulong[] sup = _hallSup[i], reach = _hallReach[i];
+                sup[0] = sup[1] = sup[2] = sup[3] = 0;
+                System.Array.Clear(_hallSeen, 0, 256);
+                int head = 0, tail = 0;
+                _hallSeen[w] = true;
+                _hallQ[tail++] = w;
+                while (head < tail)
+                {
+                    int q = _hallQ[head++];
+                    int qx = q >> 4, qy = q & 15;
+                    for (int k = 0; k < 4; k++)
+                    {
+                        Step(k, out int dx, out int dy);
+                        int px = qx - dx, py = qy - dy;    // a block on p moves +k onto q
+                        if (px < 0 || px > 15 || py < 0 || py > 15) continue;
+                        int p = px * 16 + py;
+                        if (_hallSeen[p]) continue;
+                        byte v = pf[px, py];
+                        if (HallWall(v) || !HallShot(pf, e.Game.PF2, p, k, reach, loose)) continue;
+                        int from = tail;
+                        HallReach(p, ref tail);            // and on past it
+                        // Every cell HallReach just took -- p, and with a
+                        // tunnel mouth every twin of it -- is a place a block
+                        // can stand and still reach w.  A block parked on a
+                        // twin is supply too, and it would otherwise be marked
+                        // seen here and never looked at again.
+                        for (int t = from; t < tail; t++)
+                        {
+                            int c = _hallQ[t];
+                            if (pf[c >> 4, c & 15] == Obj.Block) sup[c >> 6] |= 1UL << (c & 63);
+                        }
+                    }
+                }
+                if ((sup[0] | sup[1] | sup[2] | sup[3]) == 0) return 1;  // starved outright
+            }
+
+            // Kuhn's augmenting paths: waters on the left, blocks on the right.
+            for (int c = 0; c < 256; c++) _hallMatch[c] = -1;
+            int matched = 0;
+            for (int i = 0; i < must; i++)
+            {
+                System.Array.Clear(_hallVis, 0, 256);
+                if (HallAugment(i)) matched++;
+            }
+            return must - matched;
+        }
+
+        private bool HallAugment(int i)
+        {
+            ulong[] sup = _hallSup[i];
+            for (int word = 0; word < 4; word++)
+                for (ulong bits = sup[word]; bits != 0; bits &= bits - 1)
+                {
+                    int b = word * 64 + System.Numerics.BitOperations.TrailingZeroCount(bits);
+                    if (_hallVis[b]) continue;
+                    _hallVis[b] = true;
+                    if (_hallMatch[b] < 0 || HallAugment(_hallMatch[b]))
+                    {
+                        _hallMatch[b] = i;
+                        return true;
+                    }
+                }
+            return false;
+        }
+
+        /// Can the tank get from `from` to `to` over non-wall cells, never
+        /// entering `banned`?
+        private bool HallFlood(byte[,] pf, int from, int to, int banned)
+        {
+            System.Array.Clear(_hallSeen, 0, 256);
+            int head = 0, tail = 0;
+            HallReach(from, ref tail);
+            while (head < tail)
+            {
+                int c = _hallQ[head++];
+                if (c == to) return true;
+                int cx = c >> 4, cy = c & 15;
+                for (int k = 0; k < 4; k++)
+                {
+                    Step(k, out int dx, out int dy);
+                    int nx = cx + dx, ny = cy + dy;
+                    if (nx < 0 || nx > 15 || ny < 0 || ny > 15) continue;
+                    int n = nx * 16 + ny;
+                    if (n == banned || _hallSeen[n] || HallWall(pf[nx, ny])) continue;
+                    HallReach(n, ref tail);
+                }
+            }
+            return false;
         }
     }
 }

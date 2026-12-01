@@ -125,6 +125,7 @@ namespace LaserTank.Solver
             // last call, and keeping that order true here means a future edit
             // to either pass cannot quietly change what this vector means.
             int routeObs = h.RouteObstacles;
+            bool found = h.RouteFound;
             int flagDist = h.FlagDistance(e);
             int component = h.Component;
             bool reach = h.FlagReachable;
@@ -170,8 +171,10 @@ namespace LaserTank.Solver
             // number: a forty-step walk and five bricks in a wall both read as
             // 20 and are not the same board.  The unreachable case is a flag
             // rather than a large value, so a linear model is not forced to
-            // price 1000 on the same scale as 20.
-            bool far = work >= Heuristic.Unreachable;
+            // price 1000 on the same scale as 20.  "No route" is what the
+            // Dijkstra *says*, not what the number looks like: a real route
+            // can cost more than Unreachable (see Heuristic.RouteFound).
+            bool far = !found;
 
             f[0] = 1;
             f[1] = far ? 0 : work;

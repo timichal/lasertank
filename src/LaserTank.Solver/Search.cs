@@ -337,6 +337,7 @@ namespace LaserTank.Solver
                                            // Needs --push-read; the promotion
                                            // is inside ReadTier.  See TierRare
         public int PushDead = 0;           // weight on Heuristic.RouteDead; 0 is off
+        public bool PushHall = false;      // Heuristic.HallDeficit > 0 -> TierLost
         public bool PushFerryStage = false;// one carry at a time; implies match
         public bool PushFerryMatch = false;// spend each block once: the ferry
                                            // term as an assignment

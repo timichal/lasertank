@@ -374,11 +374,14 @@ everywhere is asking for width, one ending on `budget` everywhere is asking for 
 item 7 has already priced the third answer. Bumping `Auto.Iteration` is the act of saying *this is a new
 approach* — every level still unsolved is attempted again, every level already solved stays solved.
 
-**Nothing new is proposed until that pass has a ledger to read.** One numbered item survives from the
-list that preceded it, and it is parked:
+**Session 61 read one level of that ledger by hand** — `Beginner-I` 60, solved at the record, then fed
+to `--push-line` — and it produced three fixes to existing terms and one sound tier, `--push-hall`
+([session log](docs/solver/history.md#session-log)). Two items come out of it; 24 stays parked:
 
 | # | order | what it is | cost |
 |---|---|---|---|
+| **26** | next | **Iteration 2 carries session 61's fixes and decides `--push-hall` on the corpus.** Benches lost nothing and gained +1/+1; `Beginner-I` 60, 61, 64 fall to the push arm and fell to nothing before | a driver pass |
+| **27** | after 26 | **A tunnel-aware ferry.** `Beginner-I` 62/63 need a block sent *through* a tunnel to fill the water before another tunnel; `MazeFill` has no tunnel edges, so that hole is a constant | small build |
 | **24** | parked | **Parent pointers instead of copied keystreams.** `Snapshot` copies the whole key prefix and `Restore` copies it back, which is why 76,800 wide was 1.1 GB. **The trigger is written down**: a run bounded by memory rather than nodes, which has happened once (level 9) and which items 14 and 19 between them argue against wanting again. It is also the one item that changes Core, so it is built and gated on the **game** machine before the solver machine trusts the binary | — |
 
 **The rule the list is ordered by is *cheapest falsifier first, whatever kind of work it is*.** Second

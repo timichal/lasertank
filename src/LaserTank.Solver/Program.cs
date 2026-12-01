@@ -453,6 +453,10 @@ namespace LaserTank.Solver
 "                         still be moved somewhere.  A cliff, not a gradient,\n" +
 "                         because what it reports is a lost level.  See\n" +
 "                         Heuristic.RouteDead\n" +
+"    --push-hall          a board whose must-cross water cannot be matched to\n" +
+"                         distinct blocks goes to the lost tier.  Sound: walls\n" +
+"                         are permanent, only a block fills water, and the\n" +
+"                         supply over-approximates.  See Heuristic.HallDeficit\n" +
 "    --push-shield N      weight on the shield term, 0 (default) is off:\n" +
 "                         RouteFerry for fire.  Take the first swept cell the\n" +
 "                         route has to cross, ask which anti-tank covers it\n" +
@@ -864,6 +868,7 @@ namespace LaserTank.Solver
                         case "--push-fire-tier": a.Opt.PushFireTier = true; break;
                         case "--push-rare": a.Opt.PushRare = true; break;
                         case "--push-dead": a.Opt.PushDead = int.Parse(V()); break;
+                        case "--push-hall": a.Opt.PushHall = true; break;
                         case "--push-reach": a.Opt.PushReach = true; break;
                         case "--push-shield": a.Opt.PushShield = int.Parse(V()); break;
                         case "--push-ferry-maze": a.Opt.PushFerryMaze = true; break;
@@ -1994,6 +1999,7 @@ namespace LaserTank.Solver
             PushFireTier = s.PushFireTier,
             PushRare = s.PushRare,
             PushDead = s.PushDead,
+            PushHall = s.PushHall,
             PushReach = s.PushReach,
             PushShield = s.PushShield,
             PushFerryMaze = s.PushFerryMaze,

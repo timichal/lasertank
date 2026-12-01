@@ -3704,6 +3704,58 @@ way, which fixes a wart nobody had reported — a caller passing `--max-keys 800
 caller who names a cap still gets it. The documentation item 20 called wrong is corrected in both places
 it was wrong. **The open list is unchanged: one item, 24, still parked.**
 
+**session 61 — a level solved by hand first, and the solver taught what the hand did.** `Beginner-I` 60
+*Follow The Blocks I* (Kids, iteration 1 unsolved in every rung) was solved by hand in **142 moves / 74
+shots, the `.ghs` record exactly**, on the first attempt: 67 blocks for 67 water cells, every one of them
+on the only corridor to the flag, nine of the pushes fired *through* a crystal wall. That recording then
+went through `--push-line` and `--profile`, and the line said what was wrong in three places — **all three
+are defects in terms that already existed, not missing layers**:
+
+- **`far` was read off the number.** `Feat.Extract` took `work >= Unreachable` (1,000) as "no route", and
+  this level's real route prices at **1,034**. So the learned key's `work` feature was zero while the beam
+  did the right thing, and switched back on at full weight the moment a push took the route under 1,000 —
+  **+138 for the correct fourth push**, and `best=129` flat from d=2 to d=54. Now `Heuristic.RouteFound`,
+  set by the Dijkstra. Only **5 levels of 20,914** start above 1,000 with a route (all Beginner-I, all this
+  series), so it is a narrow fix, and it alone solved nothing under the driver.
+- **The ferry assignment was greedy and the chain `~B~B~` defeats greedy.** Every block is one cell from two
+  holes; taking ties in scan order handed (9,13) to (9,12) and priced (9,14) against (10,8), **31 cells**,
+  with (8,12) free. The artefact appears and vanishes as the 16-hole window slides: +26 and +19 on two
+  correct pushes. `MatchFerry` is now a real minimum-cost assignment (Hungarian, ≤16×64), and **the human
+  line's score falls at every one of its 74 board changes**.
+- **`BuildRays` treated water and crystal as walls**; a laser crosses both (`CheckLLoc` 3 and 19). Fixed
+  for the record — it moved nothing measurable here.
+
+And one new derivation, **`--push-hall`, off by default**: Hall's condition on the water the tank *must*
+cross (every path over non-wall cells crosses it), matched to distinct blocks that can still reach it.
+It feeds `TierLost` and it is **sound** — walls only grow (a killed anti-tank adds one), only a block fills
+water and is consumed doing it, supply over-approximates, tunnels are one node per id, read from `PF2` as
+well — with one clause that makes it bite: **the shots that supply w are fired from the tank's side of
+w**, because the tank cannot cross w until it is filled. Without that clause it let (5,11) be shot east
+along row 12 from (3,12), which is only reachable *through* the water being supplied. With it, the beam's
+leader on level 60 reads lost at board change 20, eight depths before the score went flat. On the line:
+**0 of 74 boards** in the lost tier.
+
+| push arm, 30M nodes, no clock | 60 | 61 | 62 | 63 | 64 |
+|---|---|---|---|---|---|
+| committed | budget | budget | budget | budget | budget |
+| the three fixes | **18.0M** | **1.26M** | budget | budget | budget |
+| + `--push-hall` | **1.52M** | **1.26M** | budget | budget | **1.31M** |
+
+Benches at 4M, no level lost anywhere: plain push ferry 18 / 18 / **19** (+441, the tier), deep 25 / 25 /
+25; the `push-ferry` rung's configuration ferry 20 / 20 / 20 (same set, **40 fewer keys**), deep 23 / **24**
+/ **24** (+1102, the assignment). The tier costs: 9.4 µs/node against 4.8 on level 60 — one flood per
+water cell, which an articulation pass would replace. **62 and 63 stop on a ranking plateau, not a lost
+board:** both reach the flag through a tunnel whose mouth sits behind water that only a block *sent through
+another tunnel* can fill (62: into tunnel 6 at (0,13), out at (0,1), shot up through the crystal at (0,2)),
+and `MazeFill` has no tunnel edges, so that hole prices as unfillable — a constant, no gradient. Watch the
+`--budget-ms` default (4,000) when running one level by hand: every run above 4 s was capped until
+`--budget-ms 99999999`, and `0` means zero, not off. **A review pass then found two holes in the soundness claim, both
+closed before this entry was final**: a block parked on a tunnel's *twin* mouth was marked seen and never
+counted as supply, and ice or a conveyor *under* a parked block was read from PF only — both could have
+put a winnable board in `TierLost`. The memo now hashes PF2 under `--push-hall`. **Left open, pre-existing:**
+`--sg-eval work` and the subgoal advance test still compare raw `WorkDistance`, where a real route above
+1,000 and "no route" (1,000 + Manhattan) overlap — only the learned keys read `RouteFound`.
+
 ## Where session 26's twelve pointers went
 
 The pointers section was a pass over the file and the source by a different model, tagged **measured** /
