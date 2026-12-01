@@ -74,6 +74,52 @@ join same-id mouths at distance 0 in `MazeFill`/`MazeToBlock`, the way `WorkDist
 for the tank and `HallDeficit` for blocks. **The falsifier:** the human-style line (solve 62 by hand
 first, as session 61 did 60) through `--push-line` must stop showing the constant; then the two levels.
 
+## 28 — an exhaustive rung, for the levels whose winning line never looks like progress
+
+**Built and gated, not yet on the ladder** (session 62). `--bfs` is an unranked breadth-first arm with
+exact dedup ([`Bfs.cs`](../../src/LaserTank.Solver/Bfs.cs)): no heuristic, shortest-first, ~50 bytes a
+state because a state is a parent pointer and each depth is re-walked from the root. It exists because of
+`Challenge-IV` 445 "Ignition Timing" (Hard), which every rung failed in iteration 1 and which falls to it
+at the record (48 keys, 19 / 9) in **81.45M nodes, 175 s, 686 MB**. `--profile` on that line says why no
+ranking can find it: WorkDistance sits **at or above its starting value for 43 of 48 keys**, because the
+line threads tunnels to park a mirror on the conveyor so that a later ride *stops*, and every board on
+the way is further from the flag than the start.
+
+**Why a rung rather than a flag on `beam`.** Layer 0's beam is a truncated BFS that keeps the 600-19,200
+best-*ranked* boards a depth; 445's frontier is 1.8M wide at depth 47. Where the ranking is flat or
+inverted, the width trim is a random cut at best, and the closed set then makes the cut permanent.
+
+**The measurement that says the rung earns its core.** The scratch version of the same search, swept
+over the **91 levels iteration 1 left unsolved with a `.ghs` record of 30 keys or fewer** (moves + shots,
+zero records excluded), capped at 60 s and ~4M states a level: **10 of 91 fall**, every one gated, 9 at the
+record and one at 1.03×. **7 of the 10 needed fewer nodes than the 8.5M per rung iteration 1 had already
+spent on them** — `Challenge-II` 1416 1.63M, `Gary-I` 12 1.59M, `Challenge-IV` 622 2.36M,
+`Challenge-II` 1243 4.42M, `LaserTank` 425 5.22M, `Challenge-II` 790 6.32M, `Challenge-III` 1386 7.55M —
+so this is not budget the ladder lacked, it is a searcher the ladder lacked. The other 81 stop on the
+cap (59 on time, 22 on states).
+
+**The recipe, for iteration 2 (item 26 bumps `Auto.Iteration` anyway):** add a `("bfs", (o, r) => {
+o.RunBfs = true; })` rung to `Auto.Ladder` — the per-rung resets already clear `RunBfs`, so a `--bfs` on
+the driver's argv cannot leak into every rung. Round 2 of iteration 2 (6.4M) reaches 6 of the 10; 445
+needs round 4. **The cost to watch is memory, not nodes**, and the guard is built for it: `--bfs-states`
+(16M ≈ 800 MB) caps live states across the *whole process*, so every lane's BFS rung shares one budget
+rather than multiplying it — concurrent searches past the cap stop on `bfs-states` instead of paging.
+Measured: three levels at a 1.6M cap all solve with `--jobs 1`, and with `--jobs 3` the largest stops on
+`bfs-states` while the other two still win. The arm also runs *after* every other arm in `Solve`, so
+`--bfs` alongside the beam can only use budget the beam left. **The falsifier** is iteration 2's ledger: the rung must bank levels no other rung banks;
+a rung whose wins are all inside other rungs' wins is a duplicate and comes off.
+
+```bash
+build/lasertank-solve.exe --levels data/levels/Challenge-IV.lvl --level 445 \
+    --no-ida --no-beam --bfs --nodes 120000000 --budget-ms 1200000 --out build/try
+python tools/verify_solutions.py build/try
+```
+
+**Not yet measured:** the 448 unsolved levels with records of 31-50 keys, and the record-free ones. The
+state-space growth per depth (1.17× on 445 against ~1.7× on `Challenge-I` 378, all ice) decides whether
+the arm can reach a level at all, and it is visible in the first ten depths — a cheap pre-filter if the
+rung turns out to cost more lanes than it is worth.
+
 ---
 ## 24 (parked) — parent pointers instead of copied keystreams
 

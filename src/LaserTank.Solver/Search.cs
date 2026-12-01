@@ -122,6 +122,15 @@ namespace LaserTank.Solver
         public bool RunIda = true;
         public bool RunBeam = true;
 
+        /// The exhaustive arm (Bfs.cs): unranked breadth-first with exact
+        /// dedup.  Off by default; its own ladder rung turns it on.
+        public bool RunBfs = false;
+        /// Its memory guard, in live states across the whole process -- every
+        /// concurrent BFS shares one cap (Bfs.cs).  Measured: `Challenge-IV`
+        /// 445 needs 13.1M and the process peaked at 686 MB, so ~50 bytes a
+        /// state with the resize transients -- the default 16M is ~800 MB.
+        public long BfsMaxStates = 16_000_000;
+
         /// Null in batch mode; Auto.cs sets it.  See CancelFlag.
         public CancelFlag Cancel;
 
@@ -692,6 +701,21 @@ namespace LaserTank.Solver
                     SolveResult g = SubgoalSearch(root);
                     if (g.Solved) return Finish(g, "subgoal");
                     r = g;
+                }
+            }
+            // The exhaustive arm goes last so that it can never starve another:
+            // stages are cumulative, and a BFS spends whatever it is given, so
+            // anywhere earlier it would leave every later arm out of budget.
+            // Here it gets what the others left -- all of it when it runs
+            // alone (--no-ida --no-beam), which is how it is meant to run.
+            if (_opt.RunBfs)
+            {
+                Stage(1.0);
+                if (!OutOfBudget)
+                {
+                    SolveResult x = Bfs(root);
+                    if (x.Solved) return Finish(x, "bfs");
+                    r = x;
                 }
             }
             r.Nodes = _nodes;

@@ -104,6 +104,18 @@ namespace LaserTank.Solver
 "                         emit the 1,764- and 1,876-key solutions the fourth\n" +
 "                         pass banked at 5,000.  Raises only, never lowers\n" +
 "    --ida-depth N        IDA* bound cap, default 24   --no-ida / --no-beam\n" +
+"    --bfs                the exhaustive arm: unranked breadth-first, exact\n" +
+"                         dedup, shortest-first.  For levels whose winning line\n" +
+"                         never looks like progress (Challenge-IV 445: 43 of 48\n" +
+"                         keys at or above the start's WorkDistance).  Runs\n" +
+"                         after every other arm, on what they leave; pair with\n" +
+"                         --no-ida --no-beam to give it the whole budget.\n" +
+"                         Stops: budget, bfs-states, depth, or bfs-exhausted\n" +
+"                         (nothing within --max-keys wins, modulo the tick cap\n" +
+"                         and a StateHash collision)\n" +
+"    --bfs-states N       its memory guard: live states across the whole\n" +
+"                         process, shared by every --jobs worker, default 16M\n" +
+"                         (~50 bytes a state at the peak: ~800 MB in total)\n" +
 "    --jobs N             parallel workers, default = processor count\n" +
 "    --lanes N            interactive only: levels to work on at once; every\n" +
 "                         lane draws on the same --jobs slots.  Default is\n" +
@@ -847,6 +859,8 @@ namespace LaserTank.Solver
                         case "--ida-depth": a.Opt.IdaMaxDepth = int.Parse(V()); break;
                         case "--no-ida": a.Opt.RunIda = false; break;
                         case "--no-beam": a.Opt.RunBeam = false; break;
+                        case "--bfs": a.Opt.RunBfs = true; break;
+                        case "--bfs-states": a.Opt.BfsMaxStates = long.Parse(V()); break;
                         case "--macro": a.Opt.RunMacro = true; break;
                         case "--no-macro": a.Opt.RunMacro = false; break;
                         case "--macro-first": a.Opt.MacroLast = false; break;
@@ -1964,6 +1978,8 @@ namespace LaserTank.Solver
             IdaMaxDepth = s.IdaMaxDepth,
             RunIda = s.RunIda,
             RunBeam = s.RunBeam,
+            RunBfs = s.RunBfs,
+            BfsMaxStates = s.BfsMaxStates,
             RunSubgoal = s.RunSubgoal,
             SgWidth = s.SgWidth,
             SgDepth = s.SgDepth,

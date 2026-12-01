@@ -603,7 +603,7 @@ namespace LaserTank.Solver
                         // string that run would produce: every searcher off,
                         // the rung's Tune on top, then Uncap.
                         SolveOptions o = Program.Clone(ctx.A.Opt);
-                        o.RunIda = o.RunBeam = o.RunMacro = o.RunSubgoal = false;
+                        o.RunIda = o.RunBeam = o.RunMacro = o.RunSubgoal = o.RunBfs = false;
                         o.NodeBudget = nodes;
                         o.TimeBudgetMs = (int)Math.Min((long)BaseMs << r, MaxMs);
                         SolveOptions before = Program.Clone(o);
@@ -1216,7 +1216,7 @@ namespace LaserTank.Solver
             for (int i = 0; i < Ladder.Length; i++)
             {
                 SolveOptions o = Program.Clone(a.Opt);
-                o.RunIda = o.RunBeam = o.RunMacro = o.RunSubgoal = false;
+                o.RunIda = o.RunBeam = o.RunMacro = o.RunSubgoal = o.RunBfs = false;
                 o.NodeBudget = nodes;
                 o.TimeBudgetMs = ms;
                 o.Cancel = flags[i];

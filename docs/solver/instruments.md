@@ -352,6 +352,8 @@ moved the binding constraint to width and put it straight back into the budget.
 ```
 src/LaserTank.Solver/
   Search.cs      the beam and IDA*; Cut(), tiers, the closed-set policies
+  Bfs.cs         --bfs (item 28): unranked breadth-first, exact dedup, parent
+                 pointers re-walked per depth; ~50 bytes a state
   Heuristic.cs   FlagDistance, WorkDistance, FrontierObstacles, RouteFerry,
                  RouteStop, RouteDead, BuildFire/FireCells, BuildRays,
                  TankRegion

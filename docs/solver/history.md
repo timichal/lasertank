@@ -3756,6 +3756,31 @@ put a winnable board in `TierLost`. The memo now hashes PF2 under `--push-hall`.
 `--sg-eval work` and the subgoal advance test still compare raw `WorkDistance`, where a real route above
 1,000 and "no route" (1,000 + Manhattan) overlap — only the learned keys read `RouteFound`.
 
+**session 62 — a Hard level solved by hand-built search, and the ladder found to be missing a searcher.**
+Picked `Challenge-IV` 445 "Ignition Timing" (Hard, record 19 / 9, failed by all ten rungs in iteration 1)
+as the shortest-record Hard level on the unsolved list. **The hint is a trap for a literal reading:** "Shoot
+right, down, left. Move left, shoot left, move right" puts the tank on the conveyor ring around the box,
+and from there the board repeats exactly every 43 ticks — five anti-tanks slide around the outer ice and
+their fire chases the tank, smashing the four bricks and shuttling the blocks, with `Firing` set on every
+tick, so no key is ever consumed. Checked against the engine rather than assumed: the tick consumes a key
+under exactly `Quiescent()`, and a key queued into the ride in a real `--keys` replay is never consumed
+either, so `ApplyKey`'s `Spinning` verdict is right and there is no timing gap between the macro-step and
+a recording. An exhaustive BFS over macro-steps (exact `StateHash` dedup, parent pointers) then found the
+line at depth 48 in 13.1M states: thread tunnels 6 and 3, shoot the mirror at (1,0) through tunnel 6 and
+up the conveyor column until it parks at (3,8), and *then* ride — the tank stops at (3,9) against the
+mirror after the covering fire has cleared all four bricks, shoots the block across, slides to (11,9) and
+drops onto the flag at (11,11). `--profile` on it: **WorkDistance at or above the start's 13 for 43 of 48
+keys**, i.e. no ranking in the tree can see it. That became `--bfs`
+([`Bfs.cs`](../../src/LaserTank.Solver/Bfs.cs), [item 28](next-actions.md#28--an-exhaustive-rung-for-the-levels-whose-winning-line-never-looks-like-progress)):
+445 at the record in 81,451,309 nodes, 175 s, 686 MB peak. A capped sweep over the 91 unsolved levels with
+records ≤30 solved **10, 7 of them under iteration 1's own 8.5M per rung**; 11 of 11 through the gate,
+banked to `build/claude-bfs/` and `build/claude-bfs-arm/`, not to `data/solutions/`. Not on the ladder:
+that is an iteration bump, and 26 is the one. **Two things worth knowing.** (1) Three such searches at
+once took the 14 GB box down — Ice Pass 8 grows ~1.7× a depth against 445's 1.17× — so one exhaustive
+search at a time, under a memory watchdog. (2) **41 `Challenge-V` levels (648 onward) have a 0 / 0 `.ghs`
+record**, which contradicts `docs/game/formats.md`'s "every entry in all 13 `.ghs` files is non-zero" and
+this file's "all known-solvable"; they show as `unrated` in `SOLUTIONS.md`. Not investigated further.
+
 ## Where session 26's twelve pointers went
 
 The pointers section was a pass over the file and the source by a different model, tagged **measured** /
